@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "kit": "3a6181f36c0337240305ada45c51a1ba1c84973d",
+  "kit": "019d698af6782f94515cb4f0c521e9654ef9f599",
   "checks": ["check"],
   "codex_clean": "no_blocking",
   "hold_paths": [
@@ -12,6 +12,7 @@
     "web/scripts/**",
     "scripts/codex-review-gate.mjs",
     "scripts/codex-review-gate.test.mjs",
+    "scripts/refusal-hook.test.mjs",
     "docs/codex-review-gate.md",
     "docs/night-runner.md",
     "docs/decisions.md",
@@ -31,6 +32,7 @@
       },
       "max_changed_lines": null,
       "max_fix_rounds": 3,
+      "max_open": 3,
       "marker": "Auto-Merged-By: quorum-night-runner"
     }
   }

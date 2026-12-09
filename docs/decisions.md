@@ -165,3 +165,53 @@ rest of that entry stands.
     kit waits, and holds once the pending one fails; before, the pull request
     was left at once. Every line beginning with `Review-fix-round:` counts,
     not only a trailer block.
+
+## 2026-12-10 - Night runner asks the kit what to do
+
+Owner decision. A run of [night-runner.md](night-runner.md) no longer decides
+tending, merging or selection from its own reading. It runs three commands of
+the agent-pipeline-kit at the commit `.agent-line/manifest.json` pins on
+`main`: `tend` names the one pull request to act on and the action, `pick`
+names the item to claim or why none is claimed, and `merge` evaluates a pull
+request and squash-merges it in one process. Nothing else merges a runner pull
+request.
+
+This replaces, in the 2026-11-25 entry "Night runner tending decided by the
+kit gate": the run's own `evaluate` and action list, the rule that a run
+merges only when `AGENT_GATE_HOOK` is set, and the hook that ran the gate
+again at the merge call. The rest of that entry stands, and so does the
+2026-11-15 entry "Night runner".
+
+- **Why now.** The GitHub merge tool that the merge call and the hook were
+  written for is no longer offered to a run's session, so a run had no merge
+  that a program checked. The kit's `merge` puts the decision and the one
+  write in the same process.
+- **Pin and caps.** The manifest pins kit `019d698` and sets `"max_open": 3`
+  on the `runner` lane, the cap section 3 stated before; `max_fix_rounds`
+  stays 3.
+- **Hook.** `.claude/hooks/refusal-hook.mjs` replaces `hook-bootstrap.mjs`.
+  Where `AGENT_GATE_HOOK` is set it refuses a merge tool call, a command that
+  names the REST merge path, a forced push and a push to `main`, and lets the
+  kit commands through. It is a guard against honest mistakes, as before.
+  Its test, `scripts/refusal-hook.test.mjs`, is a held path and a section 4.2
+  fail-level path.
+- **What turns runner merging on** is the R3 cell of section 9 together with
+  the lane's `auto_merge`; the scheduled task's prompt is unchanged.
+- **Consequences the owner accepts.**
+  - A run merges whether or not `AGENT_GATE_HOOK` is set.
+  - `merge` evaluates the pull request again and merges the head it finds
+    then, not the head `tend` reported. A head pushed in between is evaluated
+    afresh instead of being refused.
+  - Tending no longer requires the whole queue file to be valid: the kit
+    holds a pull request whose item file is missing, has unreadable front
+    matter or says `merge: owner`, and checks nothing else of the item there.
+    Queue files reach `main` only through a pull request the owner merges.
+  - The 3 hours of a claim in progress count from the tip commit of the claim
+    branch, not from the claim commit, and an orphaned claim is reported
+    before a claim in progress when both exist.
+  - The kit's item checks apply at selection: any lower-case hyphenated
+    `status` is well formed (only `ready` is selected), an `id` with a double
+    hyphen is invalid, and the three headings may come in any order.
+  - The squash commit title is the pull request title followed by ` (#N)`.
+  - After `merge-failed` the run reads the pull request again, because the
+    request can fail after GitHub merged; this stays a step of the procedure.

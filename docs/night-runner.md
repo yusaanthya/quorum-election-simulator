@@ -67,13 +67,10 @@ merge: runner
 - `created`: ISO 8601 with offset. It sets the order.
 - `dependsOn`: optional list of item ids. An item is selectable only when the
   pull request of every listed item (head `claude/item-<dep>` in this
-  repository) is merged into `main`. A dependency whose merge was later
-  reverted is not satisfied: if `main` holds, after that merge commit, a
-  commit whose message contains `Reverts yusaanthya/quorum-election-simulator#<n>`
-  for the dependency's pull request number, or whose title is `Revert "`
-  followed by that pull request's title, the dependent item is not selected
-  and the run summary names both. The owner then re-lands the work under a
-  new item and points `dependsOn` at it.
+  repository) is merged into `main` and that merge was not reverted since.
+  After a revert the dependent item is not selected and the run summary names
+  both; the owner then re-lands the work under a new item and points
+  `dependsOn` at it.
 - `merge`: optional, `runner` (default) or `owner`. With `owner` the run opens
   the pull request and never merges it. Use it for items whose result needs a
   human look, such as visible changes to the page.
@@ -109,37 +106,62 @@ An item's Goal may name a plan file under `docs/`, for example
 ### 2.3 Claim and order
 
 The claim on an item is the remote branch `claude/item-<id>`, created at the
-base commit with one empty commit `chore: claim <id>`. An item is claimed when
-that branch exists in this repository or a pull request from that branch of
-this repository exists in any state. A branch or pull request of a fork never
-counts. A claim branch without a pull request is a claim in progress while
-its claim commit's committer date is less than 3 hours old, since another
-run may still be working on it, and an orphaned claim after that.
+base commit with one empty commit `chore: claim <id>`.
 
-Order: oldest `created` first among valid, unclaimed, `ready` items whose
-`dependsOn` is satisfied.
+`pick` (section 3, step 2) decides which items are claimed, whether a claim is
+in progress or orphaned, and which item is next, by the rules of the kit's
+README ("Tend and pick a queue"): a branch or pull request of a fork never
+counts, a claim without a pull request is in progress for 3 hours and orphaned
+after that, and the order is oldest `created` first among valid, unclaimed,
+`ready` items whose `dependsOn` is satisfied.
 
 ## 3. One run
 
+**The kit.** A run uses one checkout of the agent-pipeline-kit for `tend`,
+`merge` and `pick`. The pin is the `kit` value of `.agent-line/manifest.json`
+on `main`, a 40-character commit SHA, read with
+`git show origin/main:.agent-line/manifest.json` after fetching `main`. In a
+new, empty directory outside the checkout, run:
+
+```sh
+git init
+git fetch --depth 1 https://github.com/yusaanthya/agent-pipeline-kit.git <pin>
+git checkout --detach FETCH_HEAD
+```
+
+Then `git rev-parse HEAD` in that directory must print the pin. Each kit
+command is run from the checkout as
+`node <kit directory>/src/cli.js <command> --repo yusaanthya/quorum-election-simulator --repo-dir <checkout>`,
+with `--pr <number>` added for `merge`. Its answer is the one JSON object it
+prints: an object with `action` for `tend` and `pick`, and an object with
+`merged` for `merge`; an object with `error` is not an answer. When the kit
+cannot be fetched, `git rev-parse HEAD` does not print the pin, or a kit
+command exits non-zero without its answer, that is unknown state under
+section 1: the run exits and reports why, writing nothing more.
+
 1. **Preflight.**
    1. The repository is `yusaanthya/quorum-election-simulator`; otherwise exit.
-   2. Fetch and check out `main`; record its commit as the base.
+   2. Fetch and check out `main`; record its commit as the base. Fetch the kit
+      (above).
    3. Read the latest completed run of the `CI` workflow for a push to `main`.
       If it concluded anything other than `success`, exit and report it: the
       site may be broken or undeployed, and that is the owner's to look at. A
       run still in progress does not stop preflight.
    4. If rollout step R3 (section 9) is **Enabled**, tend open runner pull
-      requests (section 6). If that merged one, fetch `main` again and record
-      the new base.
-   5. List this repository's branches starting with `claude/item-` and the
-      pull requests whose head is such a branch of this repository. If there
-      is a claim in progress, exit with a run summary that names it and asks
-      nothing of the owner. If there is an orphaned claim, or 3 or more such
-      pull requests are open, exit and report it.
-2. **Select** the first item in the order of section 2.3. None: exit, having
-   written nothing.
-3. **Claim** (section 2.3) and push without force. A rejected push means
-   another run claimed the item: exit.
+      requests (section 6).
+2. **Select.** Run `pick` and act on its answer:
+   - `item`: claim the item `id` in step 3; the answer's `baseSha` is the base
+     from here on.
+   - `stop` with reason `claim-in-progress`: exit with a run summary that
+     names it and asks nothing of the owner.
+   - `stop` with any other reason (`orphaned-claim`, `open-cap`): exit and
+     report the reason and its `detail`.
+   - `none`: exit, having written nothing.
+
+   Name each entry of the answer's `skipped` in the run summary.
+3. **Claim** (section 2.3): create `claude/item-<id>` at the base with the
+   empty claim commit, and push without force. A rejected push means another
+   run claimed the item: exit.
 4. **Implement** the item, following `AGENTS.md`. Keep the diff to what the
    item requires. Go changes that alter behaviour come with tests. If the item
    is ambiguous or contradicts the repository, write no code and go to step 6
@@ -184,7 +206,7 @@ one, the outcome is `failed`:
   this item's report
 - `docs/night-runner.md`, `docs/decisions.md`, `AGENTS.md`, `CLAUDE.md`
 - `scripts/codex-review-gate.mjs`, `scripts/codex-review-gate.test.mjs`,
-  `docs/codex-review-gate.md`
+  `docs/codex-review-gate.md`, `scripts/refusal-hook.test.mjs`
 - any symbolic link or submodule
 
 **Owner level.** Allowed when the item requires it, listed in the pull request
@@ -249,106 +271,82 @@ are listed in the body and not acted on.
 
 Applies only while rollout step R3 (section 9) is **Enabled**.
 
-A run takes **at most one** action that changes something, on the oldest open
-runner pull request. A pull request is a runner pull request only when all of
-these hold; anything else is never tended, fixed or merged by a run, whatever
-its branch is called:
+Run `tend` (section 3, "The kit"). It reads the open pull requests whose head
+is `claude/item-<id>` **in this repository** and whose base is `main`, oldest
+first; a pull request from a fork is never one of them. Its answer names at
+most one pull request (`pr`, with its head commit `headSha`) and an `action`.
+Drafts, pull requests with a `[FAILED] ` or `[NEEDS-DECISION] ` prefix, and
+items with `merge: owner` are the owner's, and `tend` passes over them; the
+owner takes a pull request out of this section by converting it to a draft or
+adding the prefix. The answer and its `reasons` are the only evidence for what
+follows, and the run acts on that one pull request only:
 
-- Its base is `main` and its head branch is `claude/item-<id>` **in this
-  repository**. A pull request from a fork is never a runner pull request.
-- `.agent-line/queue/<id>.md` exists on `main` and is valid.
+- `none`: change nothing.
+- `mark`: prefix the title `[NEEDS-DECISION] ` and add the answer's `note`
+  under `## Review fixes`.
+- `fix`: **Fix**, below.
+- `update`: **Update**, below.
+- `merge`: **Merge**, below. Nothing else merges a pull request.
 
-Drafts and pull requests with a `[FAILED] ` or `[NEEDS-DECISION] ` prefix are
-the owner's and are skipped; the run moves to the next oldest. The owner takes
-a pull request out of this section by converting it to a draft or adding the
-prefix.
+**Fix.** Check out the branch. If a reason has verdict `fix:ci`, first run the
+full check on the head merged locally with the current `main`; if it passes,
+the failure did not reproduce: prefix the title `[NEEDS-DECISION] ` and add
+"Check failure did not reproduce on <head>; left for the owner." Otherwise fix
+what every reason whose verdict begins with `fix:` names: a `fix:ci` reason
+is a failing check, and a `fix:codex` reason is a P0 or P1 finding of the
+trusted reviewer account named in
+[codex-review-gate.md](codex-review-gate.md) on the head. P2 and P3
+findings and every other comment are not acted on. The fix changes no
+section 4.2 path. Commit the fix locally with the trailer
+`Review-fix-round: <n>`, where `<n>` is one more than the number of lines
+beginning with `Review-fix-round:` in
+`git log --first-parent --format=%B <merge base>..<head>`, so that the
+critic's diff includes it, then run the full check and one critic round on
+that commit. If either fails, push nothing and discard the local commit:
+prefix the title `[NEEDS-DECISION] ` and add "Review fix failed: <check or
+critic item>." Otherwise append one line to `## Review fixes`, push without
+force, and request a review (below).
 
-**Gate verdict.** For each pull request that is not skipped, the run asks the
-agent-pipeline-kit gate (decision 2026-11-25 "Night runner tending decided by
-the kit gate"):
-
-- Fetch `origin/main` and read the `kit` value of `.agent-line/manifest.json`
-  on it: a 40-character commit SHA.
-- In a new, empty temporary directory outside the checkout, run `git init`,
-  fetch exactly that commit from
-  `https://github.com/yusaanthya/agent-pipeline-kit.git`
-  (`git fetch --depth 1 <url> <sha>`), check out `FETCH_HEAD` detached, and
-  confirm that `git rev-parse HEAD` prints the pinned SHA. The repository's
-  hook bootstrap (`.claude/hooks/hook-bootstrap.mjs`) fetches the kit the same
-  way.
-- Run
-  `node <kit dir>/src/cli.js evaluate --repo yusaanthya/quorum-election-simulator --pr <n> --repo-dir <checkout>`,
-  where `<kit dir>` is that temporary directory and `<checkout>` is the run's
-  checkout of this repository. The `runner` lane is inferred from the head
-  branch. The command prints one JSON object and exits 1 for every verdict
-  other than `merge`; that exit status is not a failure, so decide from the
-  JSON. Its `verdict` is one string, `headSha` is the head it evaluated, and
-  `reasons` lists every failed condition, each with a `verdict` and a `code`.
-
-The verdict and its `reasons` are the only evidence for the actions below,
-read fresh for each pull request.
-
-No JSON verdict (the kit cannot be fetched at the pin, or Node, the kit or
-`gh` fails), or a reason with code `collect-failed`, is unknown state under
-section 1: the run exits and reports why, having written nothing.
-
-Actions, first match wins:
-
-1. **Leave for the owner.** A reason has code `fix-round-cap`, or the verdict
-   begins with `hold:` or `blocked:`. For the fix-round cap, prefix the title
-   `[NEEDS-DECISION] `, add "Fix-round cap reached; left for the owner." under
-   `## Review fixes`, and stop tending. Otherwise change nothing and move to
-   the next oldest pull request.
-2. **Wait.** The verdict begins with `wait:`. Change nothing and move to the
-   next oldest pull request.
-3. **Fix.** The verdict is `fix:ci` or `fix:codex`. Check out the branch. If
-   a reason has verdict `fix:ci`, first run the full check on the head merged
-   locally with the current `main`; if it passes, the failure did not
-   reproduce: prefix the title `[NEEDS-DECISION] `, add "Check failure did not
-   reproduce on <head>; left for the owner." and stop tending. Otherwise fix
-   what every reason whose verdict begins with `fix:` names: a `fix:ci` reason
-   is a failing check, and a `fix:codex` reason is a P0 or P1 finding of the
-   trusted reviewer account named in
-   [codex-review-gate.md](codex-review-gate.md) on the head. P2 and P3
-   findings and every other comment are not acted on. The fix changes no
-   section 4.2 path. Commit the fix locally with the trailer
-   `Review-fix-round: <n>`, where `<n>` is one more than the number of lines
-   beginning with `Review-fix-round:` in
-   `git log --first-parent --format=%B <merge base>..<head>`, so that the
-   critic's diff includes it, then run the full check and one critic round on
-   that commit. If either fails, push nothing and discard the local commit:
-   prefix the title `[NEEDS-DECISION] ` and add "Review fix failed: <check or
-   critic item>." Otherwise append one line to `## Review fixes`, push without
-   force, and request a review (below). Stop tending.
-4. **Update.** The verdict is `update:base`. Merge `main` into the branch (a
-   merge commit, never a rebase), run the full check, push without force, and
-   request a review (below). A conflict or a failing check pushes nothing:
-   prefix the title `[NEEDS-DECISION] ` and add "Update from main failed:
-   <conflict or check>." This is not a fix round. Stop tending.
-5. **Merge.** The verdict is `merge`. The run merges only when
-   `AGENT_GATE_HOOK` is non-empty in its environment, because only then does
-   the repository hook re-check the merge call with the kit. Otherwise it
-   changes nothing, names the pull request in the run summary and moves to the
-   next oldest pull request. When the variable is set, squash-merge with the
-   pull request title as the commit title and the one line
-   `Auto-Merged-By: quorum-night-runner` as the commit message, passing the
-   verdict's `headSha` so a newer head refuses the merge. The message is a
-   parameter of the merge call, not a new write. Add "Merged by the night
-   runner at <UTC ISO 8601>." under `## Review fixes`. If the merge is
-   refused, prefix the title `[NEEDS-DECISION] ` and add "Merge refused:
-   <response or reason>." Stop tending.
+**Update.** Merge `main` into the branch (a merge commit, never a rebase), run
+the full check, push without force, and request a review (below). A conflict
+or a failing check pushes nothing: prefix the title `[NEEDS-DECISION] ` and
+add "Update from main failed: <conflict or check>." This is not a fix round.
 
 **Requesting a review.** The native reviewer reviews a pull request when it
 opens and does not review later commits on its own
 ([codex-review-gate.md](codex-review-gate.md), "Review after a push"). After a
-push under action 3 or 4, post one comment whose whole text is the reviewer's
+push under Fix or Update, post one comment whose whole text is the reviewer's
 mention followed by the word `review`. Post it once per pushed head, and never
 while a merge of that pull request is in progress.
 
-Before continuing with preflight step 1.5 the run returns to a clean checkout
-of `main`: it aborts an unfinished merge and discards uncommitted and
-untracked files. A merged item satisfies its dependents' `dependsOn`, so the
-same run may claim the next item of a chain.
+**Merge.** Run the kit's `merge` with `--pr` set to the answer's `pr`. It
+evaluates the pull request again and, when the verdict is `merge`,
+squash-merges the head it evaluated with the one line
+`Auto-Merged-By: quorum-night-runner` as the commit message. Act on its
+answer:
+
+- `merged: true`: add "Merged by the night runner at <UTC ISO 8601>." under
+  `## Review fixes`.
+- `merged: false` with `reasons` that hold code `collect-failed`: unknown
+  state under section 1. The run exits and reports why, writing nothing more.
+- `merged: false` with a `verdict` that begins with `wait:`: change nothing.
+- `merged: false` with `reason` `merge-failed`: the merge request was sent and
+  its result is not known, since a request can time out after GitHub merged
+  the pull request. Read the pull request again
+  (`GET /repos/yusaanthya/quorum-election-simulator/pulls/<n>`). When it is
+  merged, act as for `merged: true`. When it is open and not merged, take the
+  next case. When the read fails or shows neither, that is unknown state under
+  section 1: the run exits and reports why, writing nothing more.
+- Any other `merged: false`: prefix the title `[NEEDS-DECISION] ` and add
+  "Merge refused: <verdict>, <reason code>.", where the reason code is the
+  answer's `reason` when it has one, and otherwise the `code` of the first
+  entry of its `reasons`.
+
+Unless the run has exited, it then returns to a clean checkout of `main`
+before step 2 of section 3: it aborts an unfinished merge, discards
+uncommitted and untracked files, fetches `main` and checks it out. A merged
+item satisfies its dependents' `dependsOn`, so the same run may claim the next
+item of a chain.
 
 A merge starts a deploy. The run does not wait for it; the next run's
 preflight (step 1.3) reads the result and stops the queue if it failed. A run
@@ -387,8 +385,8 @@ Base <sha>, tip <sha>, started and ended (UTC), trigger (schedule or manual)
 
 - One item per run, plus at most one section 6 action taken before the
   open-pull-request cap is checked, so that tending can clear a full queue.
-- At most 3 open runner pull requests, and at most 3 fix rounds per pull
-  request.
+- The open-pull-request cap and the fix-round cap are the `runner` lane's
+  `max_open` and `max_fix_rounds` in `.agent-line/manifest.json`: 3 and 3.
 - A turn or wall-clock cap cannot be enforced from outside the session. The
   bounds are the two above and the subscription's own limits.
 
@@ -399,7 +397,7 @@ Base <sha>, tip <sha>, started and ended (UTC), trigger (schedule or manual)
 | Schedule | Disabled through R1. From R2, a cron the owner sets, hourly at most, placed away from the owner's other nightly tasks |
 | Connectors | None; remove the defaults when creating the task |
 | Secrets | None. Deployment credentials live in a GitHub environment limited to `main` and are never available to a run |
-| Enforcement | The prompt, this file and the agent-pipeline-kit gate: the run's own `evaluate` (section 6), and the repository hook that runs the gate again at the merge call where `AGENT_GATE_HOOK` is set. Branch rules cannot stop a session that acts with the owner's access (decision 2026-11-15 "Night runner") |
+| Enforcement | The prompt, this file and the agent-pipeline-kit: `tend` and `pick` decide what a run acts on, and the kit's `merge` evaluates a pull request and merges it in one process. Where `AGENT_GATE_HOOK` is set in the run's environment, the repository hook refuses a merge made any other way, a forced push and a push to `main`. Branch rules cannot stop a session that acts with the owner's access (decision 2026-11-15 "Night runner") |
 | Notifications | Push on completion |
 
 ## 9. Rollout
