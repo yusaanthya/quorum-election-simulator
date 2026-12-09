@@ -13,11 +13,11 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "mcp__.*__merge_pull_request",
+        "matcher": "Bash|mcp__.*__merge_pull_request",
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"${AGENT_GATE_HOOK:-}\" ] || node \"$CLAUDE_PROJECT_DIR/.claude/hooks/hook-bootstrap.mjs\" https://github.com/yusaanthya/agent-pipeline-kit.git",
+            "command": "[ -z \"${AGENT_GATE_HOOK:-}\" ] || node \"$CLAUDE_PROJECT_DIR/.claude/hooks/refusal-hook.mjs\"",
             "onFailure": "block"
           }
         ]
