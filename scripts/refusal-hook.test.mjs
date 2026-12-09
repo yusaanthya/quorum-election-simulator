@@ -90,6 +90,7 @@ test('git push: an item branch and the commands the procedure uses allowed', () 
     'git checkout main',
     'git merge origin/main',
     'git log --oneline main',
+    'git push -u origin claude/item-main-menu',
     'cd x && git push origin claude/item-a',
     'gh api -X POST repos/o/r/pulls -f title="fix: x" -f head=claude/item-a -f base=main',
     'gh api -X PATCH repos/o/r/pulls/12 -f title="[NEEDS-DECISION] feat(ui): add a counter"',

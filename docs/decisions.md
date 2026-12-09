@@ -177,10 +177,11 @@ request and squash-merges it in one process. Nothing else merges a runner pull
 request.
 
 This replaces, in the 2026-11-25 entry "Night runner tending decided by the
-kit gate": the run's own `evaluate` and action list, the rule that a run
-merges only when `AGENT_GATE_HOOK` is set, and the hook that ran the gate
-again at the merge call. The rest of that entry stands, and so does the
-2026-11-15 entry "Night runner".
+kit gate": the run's own `evaluate` and action list, the identity rule that a
+valid queue file comes before tending, the rule that a run merges only when
+`AGENT_GATE_HOOK` is set, the hook that ran the gate again at the merge call,
+and the pin. The rest of that entry stands, and the 2026-11-15 entry "Night
+runner" stands as that entry left it.
 
 - **Why now.** The GitHub merge tool that the merge call and the hook were
   written for is no longer offered to a run's session, so a run had no merge
@@ -212,6 +213,9 @@ again at the merge call. The rest of that entry stands, and so does the
   - The kit's item checks apply at selection: any lower-case hyphenated
     `status` is well formed (only `ready` is selected), an `id` with a double
     hyphen is invalid, and the three headings may come in any order.
+  - Two items with the same `created` instant are ordered by `id`.
+  - A query that fails inside `tend` or `pick` ends the run, as a failed
+    GitHub query did before.
   - The squash commit title is the pull request title followed by ` (#N)`.
   - After `merge-failed` the run reads the pull request again, because the
     request can fail after GitHub merged; this stays a step of the procedure.

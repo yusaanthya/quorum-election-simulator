@@ -63,21 +63,20 @@ merge: runner
 
 - `id`: lower-case letters, digits and hyphens; equals the file name without
   `.md`.
-- `status`: `ready` or `hold`. Only `ready` items are selected.
+- `status`: `ready`, or another lower-case word such as `hold` for an item
+  that waits. Only `ready` items are selected.
 - `created`: ISO 8601 with offset. It sets the order.
-- `dependsOn`: optional list of item ids. An item is selectable only when the
-  pull request of every listed item (head `claude/item-<dep>` in this
-  repository) is merged into `main` and that merge was not reverted since.
-  After a revert the dependent item is not selected and the run summary names
-  both; the owner then re-lands the work under a new item and points
-  `dependsOn` at it.
+- `dependsOn`: optional list of the item ids this item waits for. When a
+  run summary names a dependency as reverted, the owner re-lands the work
+  under a new item and points `dependsOn` at it.
 - `merge`: optional, `runner` (default) or `owner`. With `owner` the run opens
   the pull request and never merges it. Use it for items whose result needs a
   human look, such as visible changes to the page.
 - The body has exactly the three headings shown.
 
-A file that breaks any of these rules is invalid. An invalid item is never
-selected and is named in the run summary.
+`pick` (section 3, step 2) checks each file by the rules of the kit's README
+("Tend and pick a queue"). An item it finds invalid is never selected and is
+named in the run summary.
 
 ### 2.2 Items that point at a plan
 
@@ -108,12 +107,9 @@ An item's Goal may name a plan file under `docs/`, for example
 The claim on an item is the remote branch `claude/item-<id>`, created at the
 base commit with one empty commit `chore: claim <id>`.
 
-`pick` (section 3, step 2) decides which items are claimed, whether a claim is
-in progress or orphaned, and which item is next, by the rules of the kit's
-README ("Tend and pick a queue"): a branch or pull request of a fork never
-counts, a claim without a pull request is in progress for 3 hours and orphaned
-after that, and the order is oldest `created` first among valid, unclaimed,
-`ready` items whose `dependsOn` is satisfied.
+`pick` decides which items are claimed, whether a claim is in progress or
+orphaned, and which item is next, by the rules of the kit's README ("Tend and
+pick a queue").
 
 ## 3. One run
 
@@ -342,8 +338,8 @@ answer:
   answer's `reason` when it has one, and otherwise the `code` of the first
   entry of its `reasons`.
 
-Unless the run has exited, it then returns to a clean checkout of `main`
-before step 2 of section 3: it aborts an unfinished merge, discards
+Whatever the action, unless the run has exited, it then returns to a clean
+checkout of `main` before step 2 of section 3: it aborts an unfinished merge, discards
 uncommitted and untracked files, fetches `main` and checks it out. A merged
 item satisfies its dependents' `dependsOn`, so the same run may claim the next
 item of a chain.
