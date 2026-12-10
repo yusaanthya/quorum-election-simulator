@@ -219,3 +219,17 @@ runner" stands as that entry left it.
   - The squash commit title is the pull request title followed by ` (#N)`.
   - After `merge-failed` the run reads the pull request again, because the
     request can fail after GitHub merged; this stays a step of the procedure.
+
+## 2026-12-10 - The convergent skills are no longer used here
+
+Owner decision. Work in this repository no longer goes through the
+`convergent-spec` and `convergent-impl` skills of the owner's harness, so the
+`AGENTS.md` section that adapted them ("Design documents live in this
+repository") is removed. Its rule about absolute local paths stays, under
+"Public repository".
+
+This replaces the last sentence of the 2026-11-15 entry "Plans run by the
+night runner" ("A plan run locally by the owner keeps using
+`convergent-impl`"). The rest of that entry stands: the plans already under
+`docs/` stay, and a queue item may still point at one (section 2.2 of
+[night-runner.md](night-runner.md)).
